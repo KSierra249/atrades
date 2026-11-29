@@ -114,7 +114,7 @@ const GoSpreadsheetPage: React.FC = () => {
   return (
     <>
       <Header />
-      <div className="min-h-screen flex items-center justify-center bg-gray-100 font-sans">
+      <div className="min-h-screen flex items-start justify-center bg-gray-100 font-sans px-4 py-12">
         <form className="w-full max-w-3xl" onSubmit={handleSubmit}>
           <Card className="w-full max-w-4xl shadow-xl border-0 rounded-2xl p-10">
             <h2 className="text-3xl font-bold mb-2 text-center tracking-tight text-gray-900">GO Spreadsheet</h2>
