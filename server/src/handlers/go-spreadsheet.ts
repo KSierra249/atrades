@@ -6,6 +6,8 @@ import {
   CaptionData,
   MasterListData,
   JoinerData,
+  MemberClaim,
+  SplitSet,
 } from "../types/go-spreadsheet";
 import { apifyClient } from "../apify";
 import { ApiError } from "../types/api-helper";
@@ -98,17 +100,17 @@ const extractCaptionData = async (caption: string): Promise<CaptionData> => {
 const isOtMember = (memberName: string): boolean =>
   /^ot/i.test(memberName.trim());
 
-const getMemberClaimsData = (captionData: CaptionData): Map<string, string[]> => {
+const getMemberClaimsData = (captionData: CaptionData): Map<string, MemberClaim[]> => {
   const joinerEmojis = new Set(captionData.joiners.map(joiner => joiner.emoji));
-  const memberClaims = new Map<string, string[]>(
+  const memberClaims = new Map<string, MemberClaim[]>(
     captionData.joiners.map(joiner => [joiner.emoji, []])
   );
   const randomlySelectedEmojis = new Set<string>();
 
   captionData.members.forEach(member => {
-    member.emojis.forEach(emoji => {
+    member.emojis.forEach((emoji, setIndex) => {
       if (joinerEmojis.has(emoji)) {
-        memberClaims.get(emoji)?.push(member.name);
+        memberClaims.get(emoji)?.push({ name: member.name, setIndex });
       }
     });
   });
@@ -141,7 +143,7 @@ const getMemberClaimsData = (captionData: CaptionData): Map<string, string[]> =>
         const selectedEmoji =
           eligibleEmojis[Math.floor(Math.random() * eligibleEmojis.length)];
         if (selectedEmoji) {
-          memberClaims.get(selectedEmoji)?.push(unclaimedMember.name);
+          memberClaims.get(selectedEmoji)?.push({ name: unclaimedMember.name, setIndex });
           randomlySelectedEmojis.add(selectedEmoji);
         }
       });
@@ -154,13 +156,38 @@ const getMemberCardCount = (memberName: string): number => {
   return isOtMember(memberName) ? 8 : 1;
 };
 
+const getSplitSets = (captionData: CaptionData, pricePerCard: number): SplitSet[] => {
+  const joinerEmojis = new Set(captionData.joiners.map(joiner => joiner.emoji));
+  const regularMembers = captionData.members.filter(member => !isOtMember(member.name));
+  const setIndexes = [...new Set(regularMembers.flatMap(member => member.unclaimedSets))]
+    .sort((a, b) => a - b);
+
+  return setIndexes.flatMap(setIndex => {
+    const unclaimed = regularMembers.filter(member => member.unclaimedSets.includes(setIndex));
+    const sharing = [...new Set(
+      regularMembers
+        .map(member => member.emojis[setIndex])
+        .filter((emoji): emoji is string => typeof emoji === 'string' && joinerEmojis.has(emoji))
+    )];
+    if (sharing.length === 0) return [];
+    const unclaimedCardCount = unclaimed.reduce(
+      (count, member) => count + getMemberCardCount(member.name), 0
+    );
+    return [{
+      setIndex,
+      unclaimedMembers: unclaimed.map(member => member.name),
+      joinerEmojis: sharing,
+      splitPerJoiner: (unclaimedCardCount * pricePerCard) / sharing.length,
+    }];
+  });
+};
+
 const getJoinerTotal = (
   captionData: CaptionData,
+  splitSets: SplitSet[],
   joinerEmoji: string,
   pricePerCard: number
 ): number => {
-  const joinerEmojis = new Set(captionData.joiners.map(joiner => joiner.emoji));
-
   const directCardCount = captionData.members.reduce(
     (total, member) => {
       const claimCount = member.emojis.filter(
@@ -170,53 +197,25 @@ const getJoinerTotal = (
     },
     0
   );
-  let total = directCardCount * pricePerCard;
+  const splitTotal = splitSets
+    .filter(splitSet => splitSet.joinerEmojis.includes(joinerEmoji))
+    .reduce((sum, splitSet) => sum + splitSet.splitPerJoiner, 0);
 
-  const unclaimedSetIndexes = new Set(
-    captionData.members
-      .filter(member => !isOtMember(member.name))
-      .flatMap(member => member.unclaimedSets)
-  );
-
-  unclaimedSetIndexes.forEach(setIndex => {
-    const unclaimedCardCount = captionData.members
-      .filter(
-        member =>
-          !isOtMember(member.name) &&
-          member.unclaimedSets.includes(setIndex)
-      )
-      .reduce(
-        (cardCount, member) =>
-          cardCount + getMemberCardCount(member.name),
-        0
-      );
-
-    const sharingEmojis = new Set(
-      captionData.members
-        .filter(member => !isOtMember(member.name))
-        .map(member => member.emojis[setIndex])
-        .filter(
-          (emoji): emoji is string =>
-            typeof emoji === 'string' && joinerEmojis.has(emoji)
-        )
-    );
-
-    if (sharingEmojis.has(joinerEmoji) && sharingEmojis.size > 0) {
-      total += (unclaimedCardCount * pricePerCard) / sharingEmojis.size;
-    }
-  });
-
-  return Number(total.toFixed(2));
+  return Number((directCardCount * pricePerCard + splitTotal).toFixed(2));
 };
 
-const getJoinerData = (captionData: CaptionData, pricePerCard: number): JoinerData[] => {
+const getJoinerData = (
+  captionData: CaptionData,
+  splitSets: SplitSet[],
+  pricePerCard: number
+): JoinerData[] => {
   const memberClaims = getMemberClaimsData(captionData);
 
   return captionData.joiners.map(joiner => ({
     emoji: joiner.emoji,
     username: joiner.username,
     memberClaims: memberClaims.get(joiner.emoji) ?? [],
-    total: getJoinerTotal(captionData, joiner.emoji, pricePerCard)
+    total: getJoinerTotal(captionData, splitSets, joiner.emoji, pricePerCard)
   }));
 };
 
@@ -228,7 +227,8 @@ const buildMasterListData = (
   deadline: string,
   pricePerCard: number
 ): MasterListData => {
-  const joinerData = getJoinerData(captionData, pricePerCard);
+  const splitSets = getSplitSets(captionData, pricePerCard);
+  const joinerData = getJoinerData(captionData, splitSets, pricePerCard);
   return {
     storeName,
     setName,
@@ -238,6 +238,7 @@ const buildMasterListData = (
     totalPrice: Number(
       joinerData.reduce((sum, joiner) => sum + joiner.total, 0).toFixed(2)
     ),
+    splitSets,
     joinerData,
   };
 };

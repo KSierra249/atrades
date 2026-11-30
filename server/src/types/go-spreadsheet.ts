@@ -23,11 +23,24 @@ export type CaptionData = {
   members: Member[];
 }
 
+export type MemberClaim = {
+  name: string;
+  setIndex: number;
+}
+
 export type JoinerData = {
   emoji: string;
   username: string;
-  memberClaims: string[];
+  memberClaims: MemberClaim[];
   total: number;
+}
+
+/** A set with unclaimed members whose cost is split between the joiners in that set. */
+export type SplitSet = {
+  setIndex: number;
+  unclaimedMembers: string[];
+  joinerEmojis: string[];
+  splitPerJoiner: number;
 }
 
 export type MasterListData = {
@@ -37,6 +50,7 @@ export type MasterListData = {
   deadline: string;
   pricePerCard: number;
   totalPrice: number;
+  splitSets: SplitSet[];
   joinerData: JoinerData[];
 }
 
