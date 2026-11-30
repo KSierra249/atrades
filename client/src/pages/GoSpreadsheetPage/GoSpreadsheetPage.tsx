@@ -15,7 +15,11 @@ import {
   type GoFormValues,
 } from "../../types/go-spreadsheet-form";
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:5000';
+// In production the API is proxied through this site's own /api (see vercel.json),
+// so the Google session cookie is first-party and works in Safari and other browsers.
+const API_URL = import.meta.env.DEV
+  ? import.meta.env.VITE_API_URL ?? 'http://localhost:5000'
+  : '';
 const GoSpreadsheetPage: React.FC = () => {
   const [formValues, setFormValues] = React.useState<GoFormValues>(INITIAL_GO_FORM_VALUES);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
