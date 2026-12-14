@@ -1,6 +1,9 @@
 import { CaptionData, MemberClaim, SplitSet } from "../types/go-spreadsheet";
 import { getMemberCardCount, isOtMember } from "./members";
 
+const roundUpToCent = (amount: number): number =>
+  Math.ceil(Number((amount * 100).toFixed(6))) / 100;
+
 export const getMemberClaimsData = (captionData: CaptionData): Map<string, MemberClaim[]> => {
   const joinerEmojis = new Set(captionData.joiners.map(joiner => joiner.emoji));
   const memberClaims = new Map<string, MemberClaim[]>(
@@ -74,7 +77,7 @@ export const getSplitSets = (captionData: CaptionData, pricePerCard: number): Sp
       setIndex,
       unclaimedMembers: unclaimed.map(member => member.name),
       joinerEmojis: sharing,
-      splitPerJoiner: (unclaimedCardCount * pricePerCard) / sharing.length,
+      splitPerJoiner: roundUpToCent((unclaimedCardCount * pricePerCard) / sharing.length),
     }];
   });
 };
